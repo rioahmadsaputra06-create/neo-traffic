@@ -1,1 +1,1416 @@
-ini budi
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NEO-TRAFFIC // Simulator Lampu Lalu Lintas Cyberpunk</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #04050d;
+            --panel-bg: #080b1a;
+            --border-dim: #182342;
+            --cyan: #00f0ff;
+            --magenta: #ff2bd6;
+            --yellow: #fcee0a;
+            --green: #39ff14;
+            --red: #ff1744;
+            --purple: #9d4dff;
+            --orange: #ff8a00;
+            --term: #00ff9c;
+            --white: #ffffff;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: #020308;
+            color: var(--white);
+            font-family: 'JetBrains Mono', monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow-x: hidden;
+            padding: 8px;
+        }
+
+        /* Kontainer utama 1140x700 yang responsif */
+        #app-wrapper {
+            position: relative;
+            display: flex;
+            flex-direction: row;
+            width: 100%;
+            max-width: 1140px;
+            background: var(--bg);
+            border: 1px solid rgba(0, 240, 255, 0.35);
+            border-radius: 12px;
+            box-shadow: 0 0 40px rgba(0, 240, 255, 0.12), 0 0 80px rgba(255, 43, 214, 0.08);
+            overflow: hidden;
+        }
+
+        /* Area Canvas Simulasi (840x700) */
+        #sim-container {
+            position: relative;
+            flex: 1 1 840px;
+            aspect-ratio: 840 / 700;
+            background: var(--bg);
+            overflow: hidden;
+        }
+
+        canvas#simCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Efek CRT Scanline overlay (dimatikan pada mode LITE) */
+        #crt-overlay {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            background: linear-gradient(
+                rgba(18, 16, 16, 0) 50%, 
+                rgba(0, 0, 0, 0.28) 50%
+            ), linear-gradient(
+                90deg,
+                rgba(255, 0, 0, 0.03),
+                rgba(0, 255, 0, 0.01),
+                rgba(0, 0, 255, 0.03)
+            );
+            background-size: 100% 4px, 6px 100%;
+            z-index: 5;
+            transition: opacity 0.2s ease;
+        }
+
+        #crt-overlay.hidden {
+            opacity: 0;
+        }
+
+        /* Panel HUD Kanan (300px) */
+        #hud-panel {
+            width: 300px;
+            flex-shrink: 0;
+            background: linear-gradient(180deg, #070a18 0%, #050712 100%);
+            border-left: 1px solid rgba(0, 240, 255, 0.28);
+            padding: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 10;
+        }
+
+        /* Header HUD & Efek Glitch */
+        .hud-header {
+            border-bottom: 1px solid rgba(0, 240, 255, 0.25);
+            padding-bottom: 8px;
+            position: relative;
+        }
+
+        .hud-title {
+            font-family: 'Orbitron', sans-serif;
+            font-weight: 900;
+            font-size: 1.15rem;
+            letter-spacing: 1.5px;
+            color: var(--cyan);
+            text-shadow: 0 0 10px rgba(0, 240, 255, 0.6);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .hud-title.glitch {
+            animation: glitchText 3.5s infinite;
+        }
+
+        @keyframes glitchText {
+            0%, 94%, 100% { transform: translate(0, 0); text-shadow: 0 0 10px rgba(0, 240, 255, 0.6); }
+            95% { transform: translate(-2px, 1px); text-shadow: 2px 0 var(--magenta), -2px 0 var(--cyan); }
+            96% { transform: translate(2px, -1px); text-shadow: -2px 0 var(--yellow), 2px 0 var(--magenta); }
+            97% { transform: translate(0, 0); }
+        }
+
+        .hud-subtitle {
+            font-size: 0.68rem;
+            color: #7d92b8;
+            margin-top: 2px;
+            letter-spacing: 0.5px;
+        }
+
+        /* Kotak Status Fase & Mode */
+        .status-card {
+            background: rgba(12, 18, 38, 0.85);
+            border: 1px solid var(--border-dim);
+            border-radius: 8px;
+            padding: 9px 10px;
+        }
+
+        .status-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+        }
+
+        .status-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .label-dim {
+            font-size: 0.68rem;
+            color: #7a8fb5;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+        }
+
+        .badge {
+            font-size: 0.72rem;
+            font-weight: 800;
+            padding: 2px 8px;
+            border-radius: 4px;
+            letter-spacing: 0.8px;
+        }
+
+        .badge-auto { background: rgba(0, 240, 255, 0.16); color: var(--cyan); border: 1px solid var(--cyan); }
+        .badge-manual { background: rgba(252, 238, 10, 0.16); color: var(--yellow); border: 1px solid var(--yellow); }
+        .badge-alert { background: rgba(255, 23, 68, 0.22); color: var(--red); border: 1px solid var(--red); animation: pulseAlert 0.6s infinite alternate; }
+
+        @keyframes pulseAlert {
+            from { box-shadow: 0 0 2px rgba(255, 23, 68, 0.4); }
+            to { box-shadow: 0 0 12px rgba(255, 23, 68, 0.95); }
+        }
+
+        .phase-display {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin-top: 4px;
+        }
+
+        #phase-name {
+            font-family: 'Orbitron', sans-serif;
+            font-weight: 800;
+            font-size: 0.92rem;
+            color: var(--green);
+        }
+
+        #phase-timer {
+            font-family: 'Orbitron', sans-serif;
+            font-weight: 800;
+            font-size: 1.05rem;
+            color: var(--white);
+        }
+
+        /* Progress Bar Fase */
+        .progress-track {
+            width: 100%;
+            height: 5px;
+            background: #0d142b;
+            border-radius: 99px;
+            overflow: hidden;
+            margin-top: 6px;
+        }
+
+        .progress-fill {
+            height: 100%;
+            width: 100%;
+            background: var(--cyan);
+            transition: width 0.08s linear, background-color 0.2s ease;
+        }
+
+        /* Grid Telemetri */
+        .telemetry-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+        }
+
+        .tele-box {
+            background: rgba(10, 15, 32, 0.75);
+            border: 1px solid var(--border-dim);
+            border-radius: 6px;
+            padding: 6px 8px;
+        }
+
+        .tele-val {
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: var(--cyan);
+            margin-top: 2px;
+        }
+
+        /* Kontrol Tombol */
+        .controls-section-title {
+            font-size: 0.66rem;
+            color: #6b81a8;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            margin-bottom: 4px;
+        }
+
+        .btn-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 5px;
+        }
+
+        .btn-grid-2 {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 5px;
+            margin-top: 5px;
+        }
+
+        button.cyber-btn {
+            background: #0d142c;
+            color: #c5d6f5;
+            border: 1px solid #233463;
+            border-radius: 6px;
+            padding: 7px 4px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.69rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.14s ease;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+        }
+
+        button.cyber-btn span.key-hint {
+            font-size: 0.56rem;
+            opacity: 0.65;
+            font-weight: 400;
+        }
+
+        button.cyber-btn:hover {
+            border-color: var(--cyan);
+            color: var(--white);
+            background: #131e40;
+        }
+
+        button.cyber-btn:active {
+            transform: scale(0.96);
+        }
+
+        button.cyber-btn.active-cyan {
+            background: rgba(0, 240, 255, 0.18);
+            border-color: var(--cyan);
+            color: var(--cyan);
+            box-shadow: 0 0 10px rgba(0, 240, 255, 0.25);
+        }
+
+        button.cyber-btn.active-yellow {
+            background: rgba(252, 238, 10, 0.18);
+            border-color: var(--yellow);
+            color: var(--yellow);
+            box-shadow: 0 0 10px rgba(252, 238, 10, 0.25);
+        }
+
+        button.cyber-btn.active-red {
+            background: rgba(255, 23, 68, 0.22);
+            border-color: var(--red);
+            color: var(--red);
+            box-shadow: 0 0 12px rgba(255, 23, 68, 0.35);
+        }
+
+        button.cyber-btn.active-magenta {
+            background: rgba(255, 43, 214, 0.18);
+            border-color: var(--magenta);
+            color: var(--magenta);
+        }
+
+        /* Terminal Log Sistem */
+        .log-container {
+            flex: 1;
+            min-height: 115px;
+            background: #03050c;
+            border: 1px solid #162447;
+            border-radius: 6px;
+            padding: 7px 8px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .log-header {
+            font-size: 0.62rem;
+            color: var(--term);
+            opacity: 0.75;
+            border-bottom: 1px dashed rgba(0, 255, 156, 0.22);
+            padding-bottom: 3px;
+            margin-bottom: 5px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        #system-log {
+            flex: 1;
+            overflow-y: auto;
+            font-size: 0.65rem;
+            line-height: 1.38;
+            color: var(--term);
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            scrollbar-width: thin;
+            scrollbar-color: #1f3366 transparent;
+        }
+
+        .log-entry {
+            word-break: break-word;
+        }
+
+        .log-time {
+            color: #54749c;
+            margin-right: 4px;
+        }
+
+        .log-warn { color: var(--yellow); }
+        .log-crit { color: var(--red); }
+        .log-info { color: var(--cyan); }
+
+        /* Responsif untuk layar Tablet & Mobile */
+        @media (max-width: 920px) {
+            #app-wrapper {
+                flex-direction: column;
+                max-width: 680px;
+            }
+            #hud-panel {
+                width: 100%;
+                border-left: none;
+                border-top: 1px solid rgba(0, 240, 255, 0.28);
+            }
+            .log-container {
+                min-height: 95px;
+                max-height: 120px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div id="app-wrapper">
+    <!-- Area Simulasi Lalu Lintas (840 x 700) -->
+    <div id="sim-container">
+        <canvas id="simCanvas"></canvas>
+        <div id="crt-overlay"></div>
+    </div>
+
+    <!-- Panel HUD Kanan (300px) -->
+    <aside id="hud-panel">
+        <div class="hud-header">
+            <div class="hud-title glitch" id="hud-title">
+                <span>NEO-TRAFFIC</span>
+                <span style="font-size:0.7rem; color:var(--magenta);">v2.077</span>
+            </div>
+            <div class="hud-subtitle">CYBERPUNK TRAFFIC GRID // LHT-ID</div>
+        </div>
+
+        <!-- Status Mode & Fase Aktif -->
+        <div class="status-card">
+            <div class="status-row">
+                <span class="label-dim">SISTEM KONTROL</span>
+                <span id="mode-badge" class="badge badge-auto">AUTO</span>
+            </div>
+            <div class="phase-display">
+                <span id="phase-name">NS GREEN</span>
+                <span id="phase-timer">8.0s</span>
+            </div>
+            <div class="progress-track">
+                <div id="phase-progress" class="progress-fill"></div>
+            </div>
+        </div>
+
+        <!-- Telemetri Real-Time -->
+        <div class="telemetry-grid">
+            <div class="tele-box">
+                <div class="label-dim">KENDARAAN AKTIF</div>
+                <div class="tele-val" id="stat-cars">0</div>
+            </div>
+            <div class="tele-box">
+                <div class="label-dim">MELINTAS (TOTAL)</div>
+                <div class="tele-val" id="stat-passed" style="color:var(--green);">0</div>
+            </div>
+            <div class="tele-box">
+                <div class="label-dim">KEPADATAN</div>
+                <div class="tele-val" id="stat-density" style="color:var(--yellow);">60%</div>
+            </div>
+            <div class="tele-box">
+                <div class="label-dim">PERFORMA</div>
+                <div class="tele-val" id="stat-fps" style="color:var(--magenta);">60 FPS</div>
+            </div>
+        </div>
+
+        <!-- Panel Tombol Kontrol -->
+        <div>
+            <div class="controls-section-title">MODE OPERASI</div>
+            <div class="btn-grid">
+                <button class="cyber-btn active-cyan" id="btn-auto" onclick="setMode('AUTO')">
+                    AUTO <span class="key-hint">[A]</span>
+                </button>
+                <button class="cyber-btn" id="btn-manual" onclick="setMode('MANUAL')">
+                    MANUAL <span class="key-hint">[M]</span>
+                </button>
+                <button class="cyber-btn" id="btn-alert" onclick="setMode('ALERT')">
+                    ALERT <span class="key-hint">[E]</span>
+                </button>
+            </div>
+
+            <div class="btn-grid-2">
+                <button class="cyber-btn" id="btn-next" onclick="nextPhase()">
+                    FASE BERIKUT <span class="key-hint">[N]</span>
+                </button>
+                <button class="cyber-btn" id="btn-pause" onclick="togglePause()">
+                    PAUSE <span class="key-hint">[SPASI]</span>
+                </button>
+            </div>
+
+            <div class="controls-section-title" style="margin-top:8px;">LINGKUNGAN & KEPADATAN</div>
+            <div class="btn-grid-2">
+                <button class="cyber-btn" id="btn-dens-down" onclick="changeDensity(-0.15)">
+                    KEPADATAN - <span class="key-hint">[-]</span>
+                </button>
+                <button class="cyber-btn" id="btn-dens-up" onclick="changeDensity(0.15)">
+                    KEPADATAN + <span class="key-hint">[+]</span>
+                </button>
+                <button class="cyber-btn active-cyan" id="btn-rain" onclick="toggleRain()">
+                    HUJAN: ON <span class="key-hint">[R]</span>
+                </button>
+                <button class="cyber-btn" id="btn-lite" onclick="toggleLite()">
+                    MODE LITE <span class="key-hint">[L]</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Terminal Log Sistem -->
+        <div class="log-container">
+            <div class="log-header">
+                <span>SYS.LOG // TELEMETRY</span>
+                <span id="log-clock">00:00:00</span>
+            </div>
+            <div id="system-log"></div>
+        </div>
+    </aside>
+</div>
+
+<script>
+/**
+ * NEO-TRAFFIC // Simulator Lampu Lalu Lintas Cyberpunk
+ * Konversi lengkap & pengembangan dari arsitektur Python/Pygame ke HTML5 Canvas.
+ */
+
+// ============================== KONFIGURASI UTAMA ==============================
+const SW = 840, SH = 700;          // Ukuran logis area simulasi
+const CX = SW / 2, CY = SH / 2;    // Pusat persimpangan (420, 350)
+const HW = 52;                     // Setengah lebar jalan
+const M = HW + 72;                 // Margin blok gedung dari pusat (124)
+
+const BG = "#04050d";
+const CYAN = "#00f0ff";
+const MAGENTA = "#ff2bd6";
+const YELLOW = "#fcee0a";
+const GREEN = "#39ff14";
+const RED = "#ff1744";
+const PURPLE = "#9d4dff";
+const ORANGE = "#ff8a00";
+const TERM = "#00ff9c";
+const WHITE = "#ffffff";
+
+const LCOL = { R: RED, Y: YELLOW, G: GREEN };
+const LNAME = { R: "RED", Y: "YELLOW", G: "GREEN" };
+
+// (nama fase, durasi detik, status NS, status EW)
+const PHASES = [
+    ["NS GREEN",  8.0, "G", "R"],
+    ["NS YELLOW", 2.5, "Y", "R"],
+    ["CLEARANCE", 1.5, "R", "R"],
+    ["EW GREEN",  8.0, "R", "G"],
+    ["EW YELLOW", 2.5, "R", "Y"],
+    ["CLEARANCE", 1.5, "R", "R"]
+];
+
+// Arah lalu lintas lajur kiri (Indonesia):
+// N = datang dari utara (jalan ke bawah), S = dari selatan (ke atas),
+// W = dari barat (ke kanan), E = dari timur (ke kiri)
+const DIRS = ["N", "S", "W", "E"];
+const DIRV = { N: [0, 1], S: [0, -1], W: [1, 0], E: [-1, 0] };
+
+// Garis berhenti (stop line) pada koordinat 1D 's' masing-masing arah
+const STOP = {
+    N: CY - HW - 28,          // 270
+    S: SH - (CY + HW + 28),   // 270
+    W: CX - HW - 28,          // 340
+    E: SW - (CX + HW + 28)    // 340
+};
+
+const AXIS_LEN = { N: SH, S: SH, W: SW, E: SW };
+
+// Posisi kepala lampu lalu lintas: [x, y, orientasi]
+const HEADS = {
+    N: [CX + HW + 24, CY - HW - 52, "v"],
+    S: [CX - HW - 24, CY + HW + 52, "v"],
+    W: [CX - HW - 52, CY - HW - 24, "h"],
+    E: [CX + HW + 52, CY + HW + 24, "h"]
+};
+
+const CAR_COLORS = [CYAN, MAGENTA, YELLOW, "#7cff00", ORANGE, PURPLE, "#ff4d6d"];
+
+// ============================== UTILITAS ==============================
+function hexToRgb(hex) {
+    const clean = hex.replace("#", "");
+    const num = parseInt(clean, 16);
+    return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+function rgba(hex, alpha) {
+    const [r, g, b] = hexToRgb(hex);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/**
+ * Konversi posisi 1D 's' (jarak tempuh dari titik muncul) ke koordinat 2D (x, y)
+ * Sesuai lajur kiri Indonesia.
+ */
+function carXY(d, s) {
+    if (d === "N") return [CX + 26, s];
+    if (d === "S") return [CX - 26, SH - s];
+    if (d === "W") return [s, CY - 26];
+    return [SW - s, CY + 26]; // "E"
+}
+
+// ============================== STATE SIMULASI ==============================
+const canvas = document.getElementById("simCanvas");
+const ctx = canvas.getContext("2d");
+
+const state = {
+    mode: "AUTO",          // "AUTO" | "MANUAL" | "ALERT"
+    phaseIdx: 0,
+    phaseTimer: PHASES[0][1],
+    paused: false,
+    rainOn: true,
+    liteMode: false,
+    density: 0.60,         // 0.15 .. 1.00
+    cars: { N: [], S: [], W: [], E: [] },
+    spawnCooldown: { N: 0.5, S: 1.2, W: 0.8, E: 1.5 },
+    passedCount: 0,
+    globalTime: 0,
+    fps: 60,
+    frameCount: 0,
+    fpsTimer: 0
+};
+
+// ============================== DEKORASI KOTA CYBERPUNK ==============================
+const buildings = [];
+const raindrops = [];
+
+function initCityscape() {
+    buildings.length = 0;
+    // 4 blok sudut kota di luar margin M dari pusat persimpangan
+    const quadrants = [
+        { x1: 12, y1: 12, x2: CX - M, y2: CY - M, label: "SECTOR-01", color: CYAN },
+        { x1: CX + M, y1: 12, x2: SW - 12, y2: CY - M, label: "NEO-CORP", color: MAGENTA },
+        { x1: 12, y1: CY + M, x2: CX - M, y2: SH - 12, label: "CYBER-GRID", color: PURPLE },
+        { x1: CX + M, y1: CY + M, x2: SW - 12, y2: SH - 12, label: "SYNTH-LAB", color: YELLOW }
+    ];
+
+    quadrants.forEach((q, qIdx) => {
+        const qw = q.x2 - q.x1;
+        const qh = q.y2 - q.y1;
+        const cols = 3;
+        const rows = 2;
+        const pad = 10;
+        const bw = (qw - pad * (cols + 1)) / cols;
+        const bh = (qh - pad * (rows + 1)) / rows;
+
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                const bx = q.x1 + pad + c * (bw + pad);
+                const by = q.y1 + pad + r * (bh + pad);
+                const accent = [CYAN, MAGENTA, PURPLE, YELLOW, ORANGE][(qIdx + r + c) % 5];
+                const windows = [];
+                const winCols = Math.max(2, Math.floor(bw / 14));
+                const winRows = Math.max(2, Math.floor(bh / 14));
+
+                for (let wr = 0; wr < winRows; wr++) {
+                    for (let wc = 0; wc < winCols; wc++) {
+                        if (Math.random() < 0.45) {
+                            windows.push({
+                                rx: 6 + wc * ((bw - 12) / winCols),
+                                ry: 6 + wr * ((bh - 12) / winRows),
+                                lit: Math.random() < 0.7,
+                                blink: Math.random() < 0.15,
+                                color: Math.random() < 0.8 ? accent : WHITE
+                            });
+                        }
+                    }
+                }
+
+                buildings.push({
+                    x: bx, y: by, w: bw, h: bh,
+                    accent,
+                    windows,
+                    hasAntenna: (r + c) % 2 === 0,
+                    sign: (r === 1 && c === 1) ? q.label : null
+                });
+            }
+        }
+    });
+}
+
+function initRain() {
+    raindrops.length = 0;
+    for (let i = 0; i < 130; i++) {
+        raindrops.push({
+            x: Math.random() * SW,
+            y: Math.random() * SH,
+            len: 10 + Math.random() * 14,
+            speed: 480 + Math.random() * 320,
+            color: Math.random() < 0.75 ? CYAN : MAGENTA
+        });
+    }
+}
+
+// ============================== SISTEM LOG TERMINAL ==============================
+const logEl = document.getElementById("system-log");
+const maxLogs = 28;
+
+function addLog(msg, level = "") {
+    const now = new Date();
+    const ts = now.toTimeString().split(" ")[0];
+    const entry = document.createElement("div");
+    entry.className = `log-entry ${level ? "log-" + level : ""}`;
+    entry.innerHTML = `<span class="log-time">[${ts}]</span>${msg}`;
+    logEl.appendChild(entry);
+
+    while (logEl.children.length > maxLogs) {
+        logEl.removeChild(logEl.firstChild);
+    }
+    logEl.scrollTop = logEl.scrollHeight;
+}
+
+// ============================== LOGIKA KENDARAAN ==============================
+class Vehicle {
+    constructor(dir) {
+        this.dir = dir;
+        this.s = -32; // Mulai sedikit di luar layar
+        this.length = 30 + Math.random() * 8;
+        this.width = 16;
+        this.maxSpeed = 135 + Math.random() * 35; // piksel per detik
+        this.speed = this.maxSpeed * (0.75 + Math.random() * 0.25);
+        this.accel = 130;
+        this.brakeDecel = 310;
+        this.color = CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
+        this.braking = false;
+        this.id = Math.floor(1000 + Math.random() * 9000);
+    }
+
+    update(dt, lightState, leadCar) {
+        const stopLine = STOP[this.dir];
+        const frontPos = this.s + this.length / 2;
+        const distToStop = stopLine - frontPos;
+
+        // Tentukan apakah kendaraan harus berhenti untuk lampu lalu lintas
+        let mustStopForLight = false;
+        if (state.mode === "ALERT") {
+            // Pada mode darurat, berhenti sebelum garis henti jika belum melewati persimpangan
+            if (distToStop > -4) mustStopForLight = true;
+        } else if (lightState === "R") {
+            if (distToStop > -4) mustStopForLight = true;
+        } else if (lightState === "Y") {
+            // Berhenti saat kuning jika jarak pengereman masih aman
+            const stoppingDist = (this.speed * this.speed) / (2 * this.brakeDecel);
+            if (distToStop > Math.max(14, stoppingDist * 0.85)) {
+                mustStopForLight = true;
+            }
+        }
+
+        // Hitung batas posisi target maksimal berdasarkan lampu dan mobil di depan
+        let targetSpeed = this.maxSpeed;
+
+        if (mustStopForLight) {
+            const safeGap = 5;
+            const d = distToStop - safeGap;
+            if (d <= 0.5) {
+                targetSpeed = 0;
+            } else {
+                // Kurva pengereman halus menuju garis berhenti
+                const allowedV = Math.sqrt(2 * (this.brakeDecel * 0.85) * d);
+                targetSpeed = Math.min(targetSpeed, allowedV);
+            }
+        }
+
+        if (leadCar) {
+            const leadRear = leadCar.s - leadCar.length / 2;
+            const gap = leadRear - frontPos;
+            const minFollowGap = 16;
+            if (gap <= minFollowGap) {
+                targetSpeed = 0;
+            } else if (gap < 95) {
+                const followV = Math.sqrt(2 * this.brakeDecel * (gap - minFollowGap));
+                targetSpeed = Math.min(targetSpeed, Math.min(leadCar.speed + 15, followV));
+            }
+        }
+
+        // Terapkan akselerasi atau pengereman
+        if (this.speed > targetSpeed + 1) {
+            this.speed = Math.max(targetSpeed, this.speed - this.brakeDecel * dt);
+            this.braking = true;
+        } else if (this.speed < targetSpeed - 1) {
+            this.speed = Math.min(targetSpeed, this.speed + this.accel * dt);
+            this.braking = false;
+        } else {
+            this.speed = targetSpeed;
+            this.braking = (this.speed < 8);
+        }
+
+        this.s += this.speed * dt;
+    }
+
+    draw(ctx) {
+        const [x, y] = carXY(this.dir, this.s);
+        ctx.save();
+        ctx.translate(x, y);
+
+        // Rotasi sesuai arah gerak
+        let angle = 0;
+        if (this.dir === "N") angle = Math.PI / 2;
+        else if (this.dir === "S") angle = -Math.PI / 2;
+        else if (this.dir === "W") angle = 0;
+        else if (this.dir === "E") angle = Math.PI;
+        ctx.rotate(angle);
+
+        const L = this.length;
+        const W = this.width;
+
+        // Sorot lampu depan (headlights)
+        if (!state.liteMode) {
+            const beamGrad = ctx.createLinearGradient(L / 2, 0, L / 2 + 46, 0);
+            beamGrad.addColorStop(0, "rgba(220, 250, 255, 0.28)");
+            beamGrad.addColorStop(1, "rgba(220, 250, 255, 0)");
+            ctx.fillStyle = beamGrad;
+            ctx.beginPath();
+            ctx.moveTo(L / 2 - 2, -W * 0.35);
+            ctx.lineTo(L / 2 + 46, -W * 1.1);
+            ctx.lineTo(L / 2 + 46, W * 1.1);
+            ctx.lineTo(L / 2 - 2, W * 0.35);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        // Glow bodi mobil
+        if (!state.liteMode) {
+            ctx.shadowColor = this.color;
+            ctx.shadowBlur = 10;
+        }
+
+        // Bodi utama
+        ctx.fillStyle = "#0c1224";
+        ctx.strokeStyle = this.color;
+        ctx.lineWidth = 1.8;
+        roundRectPath(ctx, -L / 2, -W / 2, L, W, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.shadowBlur = 0;
+
+        // Strip neon atap & kaca depan
+        ctx.fillStyle = rgba(this.color, 0.24);
+        roundRectPath(ctx, -L * 0.25, -W * 0.34, L * 0.45, W * 0.68, 2);
+        ctx.fill();
+
+        // Kaca depan (windshield)
+        ctx.fillStyle = "#182848";
+        ctx.fillRect(L * 0.14, -W * 0.36, L * 0.18, W * 0.72);
+
+        // Lampu depan putih-cyan
+        ctx.fillStyle = WHITE;
+        ctx.fillRect(L / 2 - 2.5, -W * 0.38, 2.5, 3);
+        ctx.fillRect(L / 2 - 2.5, W * 0.38 - 3, 2.5, 3);
+
+        // Lampu rem merah (menyala terang saat mengerem/berhenti)
+        ctx.fillStyle = this.braking ? RED : "#5c0918";
+        if (this.braking && !state.liteMode) {
+            ctx.shadowColor = RED;
+            ctx.shadowBlur = 10;
+        }
+        ctx.fillRect(-L / 2, -W * 0.38, 2.5, 3.5);
+        ctx.fillRect(-L / 2, W * 0.38 - 3.5, 2.5, 3.5);
+
+        ctx.restore();
+    }
+}
+
+function roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+}
+
+// ============================== KONTROL SIMULASI ==============================
+function getCurrentSignalStates() {
+    if (state.mode === "ALERT") {
+        // Berkedip merah setiap 0.45 detik
+        const blinkOn = Math.floor(state.globalTime / 0.45) % 2 === 0;
+        const sig = blinkOn ? "R" : "OFF";
+        return { name: "EMERGENCY ALERT", ns: sig, ew: sig };
+    }
+    const [name, , ns, ew] = PHASES[state.phaseIdx];
+    return { name, ns, ew };
+}
+
+function setMode(newMode) {
+    if (state.mode === newMode) return;
+    state.mode = newMode;
+    updateControlButtons();
+
+    if (newMode === "ALERT") {
+        addLog("PERINGATAN DARURAT: Semua sinyal merah berkedip!", "crit");
+    } else if (newMode === "MANUAL") {
+        addLog("Mode MANUAL aktif. Tekan [N] untuk ganti fase.", "warn");
+    } else {
+        state.phaseTimer = PHASES[state.phaseIdx][1];
+        addLog("Mode AUTO diaktifkan kembali.", "info");
+    }
+}
+
+function nextPhase() {
+    if (state.mode === "ALERT") {
+        state.mode = "MANUAL";
+        addLog("Keluar dari mode ALERT -> MANUAL.", "warn");
+    } else if (state.mode === "AUTO") {
+        state.mode = "MANUAL";
+        addLog("Beralih ke kontrol MANUAL.", "warn");
+    }
+    state.phaseIdx = (state.phaseIdx + 1) % PHASES.length;
+    state.phaseTimer = PHASES[state.phaseIdx][1];
+    updateControlButtons();
+    addLog(`Fase diganti ke: ${PHASES[state.phaseIdx][0]}`, "info");
+}
+
+function togglePause() {
+    state.paused = !state.paused;
+    const btn = document.getElementById("btn-pause");
+    btn.classList.toggle("active-yellow", state.paused);
+    btn.innerHTML = `${state.paused ? "LANJUT" : "PAUSE"} <span class="key-hint">[SPASI]</span>`;
+    addLog(state.paused ? "Simulasi dijeda (PAUSED)." : "Simulasi dilanjutkan.", "warn");
+}
+
+function toggleRain() {
+    state.rainOn = !state.rainOn;
+    const btn = document.getElementById("btn-rain");
+    btn.classList.toggle("active-cyan", state.rainOn);
+    btn.innerHTML = `HUJAN: ${state.rainOn ? "ON" : "OFF"} <span class="key-hint">[R]</span>`;
+    addLog(`Cuaca hujan neon: ${state.rainOn ? "AKTIF" : "MATI"}.`);
+}
+
+function changeDensity(delta) {
+    state.density = Math.max(0.15, Math.min(1.0, Math.round((state.density + delta) * 100) / 100));
+    document.getElementById("stat-density").textContent = `${Math.round(state.density * 100)}%`;
+    addLog(`Kepadatan lalu lintas diatur ke ${Math.round(state.density * 100)}%.`);
+}
+
+function toggleLite() {
+    state.liteMode = !state.liteMode;
+    const btn = document.getElementById("btn-lite");
+    const crt = document.getElementById("crt-overlay");
+    const title = document.getElementById("hud-title");
+
+    btn.classList.toggle("active-magenta", state.liteMode);
+    crt.classList.toggle("hidden", state.liteMode);
+    title.classList.toggle("glitch", !state.liteMode);
+    addLog(`Mode LITE (hemat grafis): ${state.liteMode ? "AKTIF" : "NONAKTIF"}.`, "info");
+}
+
+function updateControlButtons() {
+    document.getElementById("btn-auto").className = "cyber-btn" + (state.mode === "AUTO" ? " active-cyan" : "");
+    document.getElementById("btn-manual").className = "cyber-btn" + (state.mode === "MANUAL" ? " active-yellow" : "");
+    document.getElementById("btn-alert").className = "cyber-btn" + (state.mode === "ALERT" ? " active-red" : "");
+
+    const badge = document.getElementById("mode-badge");
+    badge.textContent = state.mode;
+    badge.className = "badge " + (
+        state.mode === "AUTO" ? "badge-auto" :
+        state.mode === "MANUAL" ? "badge-manual" : "badge-alert"
+    );
+}
+
+// ============================== RENDERING VISUAL ==============================
+function drawScene() {
+    // 1. Background Grid Kota
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, SW, SH);
+
+    ctx.strokeStyle = "rgba(0, 240, 255, 0.045)";
+    ctx.lineWidth = 1;
+    const gridStep = 35;
+    for (let x = 0; x <= SW; x += gridStep) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, SH);
+        ctx.stroke();
+    }
+    for (let y = 0; y <= SH; y += gridStep) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(SW, y);
+        ctx.stroke();
+    }
+
+    // 2. Blok Gedung Cyberpunk di 4 Sudut
+    drawBuildings();
+
+    // 3. Jalan Raya & Persimpangan
+    drawRoads();
+
+    // 4. Kendaraan
+    for (const d of DIRS) {
+        const list = state.cars[d];
+        for (let i = 0; i < list.length; i++) {
+            list[i].draw(ctx);
+        }
+    }
+
+    // 5. Lampu Lalu Lintas Neon + Timer
+    drawTrafficLights();
+
+    // 6. Hujan Neon
+    if (state.rainOn) {
+        drawRain();
+    }
+
+    // 7. Banner Pause / Alert di Canvas
+    if (state.paused) {
+        ctx.fillStyle = "rgba(4, 5, 13, 0.65)";
+        ctx.fillRect(0, 0, SW, SH);
+        ctx.font = "900 32px 'Orbitron', sans-serif";
+        ctx.fillStyle = YELLOW;
+        ctx.textAlign = "center";
+        ctx.fillText("SIMULATION PAUSED", CX, CY - 8);
+        ctx.font = "600 13px 'JetBrains Mono', monospace";
+        ctx.fillStyle = CYAN;
+        ctx.fillText("Tekan [SPASI] atau tombol PAUSE untuk melanjutkan", CX, CY + 20);
+    }
+}
+
+function drawBuildings() {
+    for (const b of buildings) {
+        // Badan gedung
+        ctx.fillStyle = "#070b19";
+        ctx.strokeStyle = rgba(b.accent, 0.38);
+        ctx.lineWidth = 1.5;
+        roundRectPath(ctx, b.x, b.y, b.w, b.h, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        // Jendela gedung menyala
+        for (const win of b.windows) {
+            if (!win.lit) continue;
+            if (win.blink && Math.sin(state.globalTime * 4 + win.rx) < -0.5) continue;
+            ctx.fillStyle = rgba(win.color, 0.65);
+            ctx.fillRect(b.x + win.rx, b.y + win.ry, 5, 5);
+        }
+
+        // Antena atap dengan suar berkedip
+        if (b.hasAntenna) {
+            const ax = b.x + b.w * 0.25;
+            const ay = b.y + b.h * 0.25;
+            ctx.strokeStyle = "rgba(150, 180, 220, 0.35)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(ax, ay, 6, 0, Math.PI * 2);
+            ctx.stroke();
+
+            const pulse = 0.4 + 0.6 * Math.sin(state.globalTime * 5 + ax);
+            ctx.fillStyle = rgba(RED, pulse);
+            ctx.beginPath();
+            ctx.arc(ax, ay, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Papan Reklame Hologram
+        if (b.sign) {
+            ctx.save();
+            ctx.font = "800 10px 'Orbitron', sans-serif";
+            ctx.fillStyle = b.accent;
+            if (!state.liteMode) {
+                ctx.shadowColor = b.accent;
+                ctx.shadowBlur = 8;
+            }
+            ctx.textAlign = "center";
+            ctx.fillText(b.sign, b.x + b.w / 2, b.y + b.h / 2 + 4);
+            ctx.restore();
+        }
+    }
+}
+
+function drawRoads() {
+    // Aspal gelap
+    ctx.fillStyle = state.rainOn ? "#0b1021" : "#090d1a";
+    // Jalan Vertikal (Utara - Selatan)
+    ctx.fillRect(CX - HW, 0, HW * 2, SH);
+    // Jalan Horizontal (Barat - Timur)
+    ctx.fillRect(0, CY - HW, SW, HW * 2);
+
+    // Efek pantulan basah saat hujan
+    if (state.rainOn && !state.liteMode) {
+        ctx.fillStyle = "rgba(0, 240, 255, 0.025)";
+        ctx.fillRect(CX - HW + 6, 0, HW * 2 - 12, SH);
+        ctx.fillStyle = "rgba(255, 43, 214, 0.025)";
+        ctx.fillRect(0, CY - HW + 6, SW, HW * 2 - 12);
+    }
+
+    // Trotoar / Garis tepi jalan neon
+    ctx.strokeStyle = rgba(CYAN, 0.45);
+    ctx.lineWidth = 2;
+
+    // Segmen tepi vertikal
+    const vSegs = [[0, CY - HW], [CY + HW, SH]];
+    for (const [y1, y2] of vSegs) {
+        ctx.beginPath();
+        ctx.moveTo(CX - HW, y1); ctx.lineTo(CX - HW, y2);
+        ctx.moveTo(CX + HW, y1); ctx.lineTo(CX + HW, y2);
+        ctx.stroke();
+    }
+
+    // Segmen tepi horizontal
+    const hSegs = [[0, CX - HW], [CX + HW, SW]];
+    for (const [x1, x2] of hSegs) {
+        ctx.beginPath();
+        ctx.moveTo(x1, CY - HW); ctx.lineTo(x2, CY - HW);
+        ctx.moveTo(x1, CY + HW); ctx.lineTo(x2, CY + HW);
+        ctx.stroke();
+    }
+
+    // Garis pembagi lajur tengah (putus-putus)
+    ctx.save();
+    ctx.strokeStyle = rgba(YELLOW, 0.35);
+    ctx.lineWidth = 2;
+    ctx.setLineDash([14, 14]);
+
+    // Tengah vertikal
+    ctx.beginPath();
+    ctx.moveTo(CX, 0); ctx.lineTo(CX, CY - HW - 28);
+    ctx.moveTo(CX, CY + HW + 28); ctx.lineTo(CX, SH);
+    ctx.stroke();
+
+    // Tengah horizontal
+    ctx.beginPath();
+    ctx.moveTo(0, CY); ctx.lineTo(CX - HW - 28, CY);
+    ctx.moveTo(CX + HW + 28, CY); ctx.lineTo(SW, CY);
+    ctx.stroke();
+    ctx.restore();
+
+    // Zebra Cross (4 sisi persimpangan)
+    ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
+    const stripeCount = 6;
+    const stripeW = (HW * 2 - 16) / (stripeCount * 2 - 1);
+    for (let i = 0; i < stripeCount; i++) {
+        const offset = -HW + 8 + i * stripeW * 2;
+        // Utara & Selatan
+        ctx.fillRect(CX + offset, CY - HW - 22, stripeW, 16);
+        ctx.fillRect(CX + offset, CY + HW + 6, stripeW, 16);
+        // Barat & Timur
+        ctx.fillRect(CX - HW - 22, CY + offset, 16, stripeW);
+        ctx.fillRect(CX + HW + 6, CY + offset, 16, stripeW);
+    }
+
+    // Garis Berhenti (Stop Lines) sesuai posisi STOP[d]
+    ctx.strokeStyle = rgba(WHITE, 0.8);
+    ctx.lineWidth = 3;
+
+    // N (lajur kanan dari atas -> x: CX .. CX+HW, y: STOP["N"])
+    ctx.beginPath();
+    ctx.moveTo(CX + 2, STOP.N); ctx.lineTo(CX + HW - 2, STOP.N);
+    ctx.stroke();
+
+    // S (lajur kiri dari bawah -> x: CX-HW .. CX, y: SH - STOP["S"])
+    ctx.beginPath();
+    ctx.moveTo(CX - HW + 2, SH - STOP.S); ctx.lineTo(CX - 2, SH - STOP.S);
+    ctx.stroke();
+
+    // W (lajur atas dari kiri -> x: STOP["W"], y: CY-HW .. CY)
+    ctx.beginPath();
+    ctx.moveTo(STOP.W, CY - HW + 2); ctx.lineTo(STOP.W, CY - 2);
+    ctx.stroke();
+
+    // E (lajur bawah dari kanan -> x: SW - STOP["E"], y: CY .. CY+HW)
+    ctx.beginPath();
+    ctx.moveTo(SW - STOP.E, CY + 2); ctx.lineTo(SW - STOP.E, CY + HW - 2);
+    ctx.stroke();
+
+    // Marka kotak tengah persimpangan (Yellow Box Junction cyberpunk)
+    ctx.strokeStyle = rgba(MAGENTA, 0.22);
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(CX - HW + 4, CY - HW + 4, (HW - 4) * 2, (HW - 4) * 2);
+}
+
+function drawTrafficLights() {
+    const sig = getCurrentSignalStates();
+
+    for (const d of DIRS) {
+        const [hx, hy, orient] = HEADS[d];
+        const activeCode = (d === "N" || d === "S") ? sig.ns : sig.ew;
+
+        // Tiang penyangga ke sudut trotoar
+        ctx.strokeStyle = "#26365c";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(hx, hy);
+        const px = d === "N" || d === "E" ? CX + HW + 8 : CX - HW - 8;
+        const py = d === "N" || d === "W" ? CY - HW - 8 : CY + HW + 8;
+        ctx.lineTo(px, py);
+        ctx.stroke();
+
+        // Housing lampu (vertikal atau horizontal)
+        const w = orient === "v" ? 22 : 58;
+        const h = orient === "v" ? 58 : 22;
+
+        ctx.fillStyle = "#060914";
+        ctx.strokeStyle = "#2b3f70";
+        ctx.lineWidth = 1.5;
+        roundRectPath(ctx, hx - w / 2, hy - h / 2, w, h, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        // 3 Bohlam Neon (R, Y, G)
+        const bulbs = ["R", "Y", "G"];
+        bulbs.forEach((bCode, idx) => {
+            const offset = (idx - 1) * 17;
+            const bx = orient === "v" ? hx : hx + offset;
+            const by = orient === "v" ? hy + offset : hy;
+            const isOn = activeCode === bCode;
+            const col = LCOL[bCode];
+
+            ctx.save();
+            if (isOn) {
+                ctx.fillStyle = col;
+                if (!state.liteMode) {
+                    ctx.shadowColor = col;
+                    ctx.shadowBlur = 16;
+                }
+            } else {
+                ctx.fillStyle = rgba(col, 0.14);
+            }
+            ctx.beginPath();
+            ctx.arc(bx, by, 5.8, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Inti putih terang saat menyala
+            if (isOn) {
+                ctx.fillStyle = rgba(WHITE, 0.75);
+                ctx.beginPath();
+                ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        });
+
+        // Label arah kecil & countdown di dekat tiang
+        ctx.font = "700 10px 'JetBrains Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.fillStyle = activeCode !== "OFF" ? LCOL[activeCode] : RED;
+        const labelY = orient === "v" ? (d === "N" ? hy - h / 2 - 6 : hy + h / 2 + 13) : hy - h / 2 - 6;
+        const timerTxt = state.mode === "AUTO" ? ` ${Math.ceil(state.phaseTimer)}s` : "";
+        ctx.fillText(`${d}${timerTxt}`, hx, labelY);
+    }
+}
+
+function drawRain() {
+    ctx.save();
+    ctx.lineWidth = 1.1;
+    for (const r of raindrops) {
+        ctx.strokeStyle = rgba(r.color, 0.28);
+        ctx.beginPath();
+        ctx.moveTo(r.x, r.y);
+        ctx.lineTo(r.x - r.len * 0.28, r.y + r.len);
+        ctx.stroke();
+    }
+    ctx.restore();
+}
+
+// ============================== UPDATE LOOP ==============================
+function update(dt) {
+    state.globalTime += dt;
+
+    // Update hujan
+    if (state.rainOn) {
+        for (const r of raindrops) {
+            r.y += r.speed * dt;
+            r.x -= r.speed * 0.28 * dt;
+            if (r.y > SH) {
+                r.y = -20;
+                r.x = Math.random() * (SW + 80);
+            }
+        }
+    }
+
+    if (state.paused) return;
+
+    // Update fase lampu jika mode AUTO
+    if (state.mode === "AUTO") {
+        state.phaseTimer -= dt;
+        if (state.phaseTimer <= 0) {
+            state.phaseIdx = (state.phaseIdx + 1) % PHASES.length;
+            state.phaseTimer = PHASES[state.phaseIdx][1];
+            addLog(`Fase otomatis -> ${PHASES[state.phaseIdx][0]}`);
+        }
+    }
+
+    const sig = getCurrentSignalStates();
+
+    // Spawn & update kendaraan di setiap jalur
+    let totalActiveCars = 0;
+    for (const d of DIRS) {
+        const list = state.cars[d];
+        const lightForDir = (d === "N" || d === "S") ? sig.ns : sig.ew;
+
+        // Timer kemunculan mobil baru berdasarkan kepadatan
+        state.spawnCooldown[d] -= dt;
+        if (state.spawnCooldown[d] <= 0 && list.length < 11) {
+            const lastCar = list[list.length - 1];
+            // Pastikan tidak bertumpuk di titik spawn
+            if (!lastCar || lastCar.s > 55) {
+                list.push(new Vehicle(d));
+                // Interval spawn berbanding terbalik dengan kepadatan
+                const baseInterval = 1.05 / state.density;
+                state.spawnCooldown[d] = baseInterval * (0.65 + Math.random() * 0.85);
+            } else {
+                state.spawnCooldown[d] = 0.35;
+            }
+        }
+
+        // Update tiap mobil dari paling depan ke paling belakang
+        for (let i = 0; i < list.length; i++) {
+            const leadCar = i > 0 ? list[i - 1] : null;
+            list[i].update(dt, lightForDir, leadCar);
+        }
+
+        // Hapus mobil yang sudah keluar dari batas layar
+        while (list.length > 0 && list[0].s > AXIS_LEN[d] + 45) {
+            list.shift();
+            state.passedCount++;
+        }
+
+        totalActiveCars += list.length;
+    }
+
+    // Perbarui elemen HUD DOM
+    updateHUD(sig, totalActiveCars);
+}
+
+function updateHUD(sig, totalActiveCars) {
+    const phaseNameEl = document.getElementById("phase-name");
+    const phaseTimerEl = document.getElementById("phase-timer");
+    const progressEl = document.getElementById("phase-progress");
+
+    phaseNameEl.textContent = sig.name;
+
+    if (state.mode === "ALERT") {
+        phaseNameEl.style.color = RED;
+        phaseTimerEl.textContent = "FLASH";
+        progressEl.style.width = "100%";
+        progressEl.style.backgroundColor = RED;
+    } else {
+        const [, maxDur, ns, ew] = PHASES[state.phaseIdx];
+        const activeCol = (ns === "G" || ew === "G") ? GREEN :
+                          (ns === "Y" || ew === "Y") ? YELLOW : RED;
+        phaseNameEl.style.color = activeCol;
+        phaseTimerEl.textContent = state.mode === "AUTO" ? `${Math.max(0, state.phaseTimer).toFixed(1)}s` : "HOLD";
+        const pct = state.mode === "AUTO" ? Math.max(0, Math.min(100, (state.phaseTimer / maxDur) * 100)) : 100;
+        progressEl.style.width = `${pct}%`;
+        progressEl.style.backgroundColor = activeCol;
+    }
+
+    document.getElementById("stat-cars").textContent = totalActiveCars;
+    document.getElementById("stat-passed").textContent = state.passedCount;
+}
+
+// ============================== RESPONSIVE CANVAS & LOOP ==============================
+function resizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+
+    // Skalakan konteks agar sistem koordinat tetap 840 x 700
+    const scaleX = canvas.width / SW;
+    const scaleY = canvas.height / SH;
+    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+}
+
+window.addEventListener("resize", resizeCanvas);
+
+// Kontrol Keyboard sesuai spesifikasi Python
+window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    if (key === "a") setMode("AUTO");
+    else if (key === "m") setMode("MANUAL");
+    else if (key === "e") setMode("ALERT");
+    else if (key === "n") nextPhase();
+    else if (key === " ") {
+        e.preventDefault();
+        togglePause();
+    }
+    else if (key === "r") toggleRain();
+    else if (key === "+" || key === "=") changeDensity(0.15);
+    else if (key === "-" || key === "_") changeDensity(-0.15);
+    else if (key === "l") toggleLite();
+});
+
+// Jam di header terminal
+setInterval(() => {
+    document.getElementById("log-clock").textContent = new Date().toTimeString().split(" ")[0];
+}, 1000);
+
+let lastTimestamp = 0;
+function mainLoop(timestamp) {
+    if (!lastTimestamp) lastTimestamp = timestamp;
+    const rawDt = (timestamp - lastTimestamp) / 1000;
+    lastTimestamp = timestamp;
+    // Clamp delta-time agar fisika stabil saat pindah tab
+    const dt = Math.min(rawDt, 0.05);
+
+    // Hitung FPS
+    state.frameCount++;
+    state.fpsTimer += rawDt;
+    if (state.fpsTimer >= 0.5) {
+        state.fps = Math.round(state.frameCount / state.fpsTimer);
+        document.getElementById("stat-fps").textContent = `${state.fps} FPS`;
+        state.frameCount = 0;
+        state.fpsTimer = 0;
+    }
+
+    update(dt);
+    drawScene();
+
+    requestAnimationFrame(mainLoop);
+}
+
+window.onload = function () {
+    initCityscape();
+    initRain();
+    resizeCanvas();
+    addLog("NEO-TRAFFIC OS v2.077 siap.", "info");
+    addLog("Aturan lajur kiri (LHT-ID) aktif.");
+    requestAnimationFrame(mainLoop);
+};
+</script>
+</body>
+</html>
